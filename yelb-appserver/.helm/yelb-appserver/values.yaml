@@ -1,0 +1,90 @@
+replicaCount: 1
+
+updateStrategy:
+  maxSurge: 1
+  maxUnavailable: 0
+
+image:
+  repository: s074495.gitlab.yandexcloud.net:5050/healthy-nutrition-llc/yelb/appserver
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
+
+# This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
+imagePullSecrets: []
+# This is to override the chart name.
+nameOverride: ""
+fullnameOverride: ""
+
+# This is for setting Kubernetes Annotations to a Pod.
+# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+podAnnotations: {}
+# This is for setting Kubernetes Labels to a Pod.
+# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+podLabels: {}
+
+configmap:
+  RACK_ENV: custom
+  REDIS_SERVER_ENDPOINT: redis-headless
+  YELB_DB_SERVER_ENDPOINT: rc1d-ufa9u8g6d38722bp.mdb.yandexcloud.net
+  YELB_DB_PORT: 6432
+  YELB_DB_USER: yelb
+  YELB_DB_NAME: yelbdatabase
+
+secret:
+  YELB_DB_PASSWORD: change_me
+
+service:
+  type: ClusterIP
+  port: 4567
+  targetPort: 4567
+
+ingress:
+  enabled: false
+  # className: "nginx"
+  # annotations: {}
+  #   # cert-manager.io/cluster-issuer: letsencrypt-test
+  #   # kubernetes.io/ingress.class: nginx
+  # hosts:
+  #   - host: yelb-back.s074495.ru
+  #     paths:
+  #       - path: /
+  #         pathType: ImplementationSpecific
+  # tls: []
+  # #   - hosts:
+  # #       - yelb-back.s074495.ru
+  # #     secretName: yelb-back-tls
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 100Mi
+  limits:
+    memory: 100Mi
+
+# This is to setup the liveness and readiness probes more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+livenessProbe: {}
+  # httpGet:
+  #   path: /
+  #   port: 4567
+readinessProbe: {}
+  # httpGet:
+  #   path: /
+  #   port: 4567
+
+# This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+  # targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+initDatabaseJob:
+  enabled: true

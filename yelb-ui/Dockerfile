@@ -1,13 +1,13 @@
-FROM node:12.22
-MAINTAINER massimo@it20.info
+FROM node:14.21.0
+LABEL maintainer="massimo@it20.info"
 
 WORKDIR /
 
-RUN npm install -g @angular/cli
+RUN npm install -g @angular/cli@12
 
-RUN npm install node-sass
+RUN npm install node-sass@6.0.1
 
-ADD clarity-seed-newfiles clarity-seed-newfiles 
+ADD clarity-seed-newfiles clarity-seed-newfiles
 
 RUN git clone https://github.com/vmware/clarity-seed.git
 WORKDIR /clarity-seed
@@ -26,20 +26,20 @@ RUN rm -r /clarity-seed/src/app/about
 
 WORKDIR /clarity-seed/src
 
-RUN npm install  
+RUN npm install
 
 RUN ng build --environment=prod --output-path=./prod/dist/ -aot -vc -cc -dop --buildOptimizer
 RUN ng build --environment=test --output-path=./test/dist/
 RUN ng build --environment=dev --output-path=./dev/dist/
 
 
-FROM nginx:1.17.10
-MAINTAINER massimo@it20.info
+FROM nginx:1.28
+LABEL maintainer="massimo@it20.info"
 
 WORKDIR /
 ADD startup.sh startup.sh
 
-ENV UI_ENV=prod 
+ENV UI_ENV=prod
 
 RUN chmod +x startup.sh
 
@@ -48,4 +48,3 @@ COPY --from=0 /clarity-seed/src/test/dist /clarity-seed/test/dist
 COPY --from=0 /clarity-seed/src/dev/dist /clarity-seed/dev/dist
 
 CMD ["./startup.sh"]
-

@@ -1,0 +1,14 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "yelb-appserver.fullname" . }}
+  labels:
+    {{- include "yelb-appserver.labels" . | nindent 4 }}
+data:
+  RACK_ENV: {{ .Values.configmap.RACK_ENV }}
+  REDIS_SERVER_ENDPOINT: {{ .Values.configmap.REDIS_SERVER_ENDPOINT }}
+  YELB_DB_SERVER_ENDPOINT: {{ .Values.configmap.YELB_DB_SERVER_ENDPOINT }}
+  YELB_DB_PORT: {{ .Values.configmap.YELB_DB_PORT | quote }}
+  YELB_DB_USER: {{ .Values.configmap.YELB_DB_USER }}
+  YELB_DB_NAME: {{ .Values.configmap.YELB_DB_NAME }}

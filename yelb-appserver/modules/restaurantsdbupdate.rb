@@ -3,7 +3,7 @@ require 'pg_ext'
 require 'aws-sdk-dynamodb'
 
 def restaurantsdbupdate(restaurant)
-    if ($yelbddbrestaurants != nil && $yelbddbrestaurants != "") then        
+    if ($yelbddbrestaurants != nil && $yelbddbrestaurants != "") then
         dynamodb = Aws::DynamoDB::Client.new(region: $awsregion)
         params = {
             table_name: $yelbddbrestaurants,
@@ -13,7 +13,7 @@ def restaurantsdbupdate(restaurant)
         }
         restaurantrecord = dynamodb.get_item(params)
         restaurantcount = restaurantrecord.item['restaurantcount']
-        restaurantcount += 1 
+        restaurantcount += 1
         params = {
                 table_name: $yelbddbrestaurants,
                 key: {
@@ -24,14 +24,14 @@ def restaurantsdbupdate(restaurant)
                 return_values: 'UPDATED_NEW'
         }
         restaurantrecord = dynamodb.update_item(params)
-    else 
+    else
         con = PG.connect  :host => $yelbdbhost,
                       :port => $yelbdbport,
-                      :dbname => 'yelbdatabase',
-                      :user => 'postgres',
-                      :password => 'postgres_password'
+                      :dbname => $yelbdbname,
+                      :user => $yelbdbuser,
+                      :password => $yelbdbpass
         con.prepare('statement1', 'UPDATE restaurants SET count = count +1 WHERE name = $1')
         res = con.exec_prepared('statement1', [ restaurant ])
         con.close
-    end 
-end 
+    end
+end

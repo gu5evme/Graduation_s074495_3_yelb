@@ -1,34 +1,97 @@
-#### Yelb architecture
+# yelb
 
-The current architecture layout is pretty straightforward. 
+## О проекте
 
-There is a front-end component called `yelb-ui` that is responsable for vending the JS code to the browser. This code is compiled from an Angular 2 application. Depending on the deployment model this code can be served from an instance (EC2), from a container (Docker, Kubernetes, ECS) or from an S3 bucket (serverless). The `yelb-ui` component may also include, depending on the deployment model, an `nginx` proxy. 
+В этом репозитории размещен результат работы над дипломным проектом курса DevOps Upgrade. Дипломная работа состоит из трех репозиториев:
 
-At the time of this writing the only application component that exists is `yelb-appserver`. This is a Sinatra application that basically read and write to a cache server (`redis-server`) as well as a Postgres backend database (`yelb-db`). Redis is used to store the number of page views whereas Postgres is used to persist the votes. Note that the `yelb-db` container image is nothing more than Postgres (10) customized to create the database schema the application relies on. In the `serverless` deployment, new system variables has been introduced to support a DynamoDB backend (as a replacement for both redis and postgres).  
+1. **bootstrap**
+2. **terraform**
+2. **yelb**
 
-The picture below shows the architecture of Yelb:
+Это репозиторий номер 3, тут находится код приложения Yelb, Helm чарты и Gitlab CI пайплайн развертывания приложения в облаке Yandex Cloud
 
-![yelb-architecture](images/yelb-architecture.png)
+Изначально было выдано приложение Yelb в виде исходных кодов фронтенда и бекенда, а также неработающих Dockerfiles. Исходное состояние можно увидеть в первом коммите. По заданию нужно было:
+- Создать инфраструктуру для развертывания приложения в Yandex Cloud
+- Развернуть приложение в Yandex Cloud с помощью CI/CD
 
-Note: the picture above is representative of the instance (EC2) based deployment model and the container based deployment model. The serverless deployment model is architecturally different.
+В ходе работы над заданием в этом репозитории я сделал:
 
+1. Минимально исправил Dockerfile-ы для приложения чтобы оно собиралось. Сделал развертывание локально в Docker Compose
+1. Сделал развертывание в Kubernetes с помощью Helm чартов и Gitlab CI
 
-#### What does Yelb do?
+## О приложении
 
-Yelb allows users to vote on a set of alternatives (restaurants) and dynamically updates pie charts based on number of votes received. In addition to that Yelb keeps track of number of page views as well as it prints the hostname of the `yelb-appserver` instance serving the API request upon a vote or a page refresh. This allows an individual to demo the application solo, or involving people (e.g. an audience during a presentation) asking them to interact by pointing their browser to the application (which will increase the page count) and voting their favorite restaurant.    
+Исходное описание приложения находится в файле [app_description.md](app_description.md)
 
-This is how the UI looks like at this point:
+Доработки:
 
-![yelb-ui](images/yelb-ui.png)
+- актуализированы докерфайлы чтобы приложение в принципе собиралось и работало. Конечно там все устаревшее и сами докер файлы написаны не оптимально, но это выходит за рамки задачи
+- для **yelb-appserver** добавлена возможность задавать через переменные окружения все параметры подлючения к БД
 
-The nature of the app allows people to experiment with the statless `yelb-ui` and `yelb-appserver` components (think scaling out, blue/green depoyments, etc.) as well as experiment with the stateful `redis-server` and `yelb-db` backend components. 
+## Особенности развертывания
 
-#### Known issues and limitations
+Приложению для работы требуются Postgres и Redis. В данном решении Redis разворачивается в кластер Kubernetes в один namespace с приложением. Чтобы его развернуть, нужно запустить пайплайн вручную с параметром `deploy_redis` `true`
 
-- There is a subtle issue when you browse the app for the first time where the browser console shows errors. This is likely due to problems with variables not initialized properly. This needs further investigation. The app works just fine and there is no evidence of the problem unless you inspect the page and go to the console outputs.   
-- There is a ton of optimization that could be achieved both in the application code as well as in the packaging constructs (e.g. Dockerfiles). The package in its current form works but it is far from being considered optmized. All in all, readability is prioritized over optmization. 
-- Idempotency may be a problem. While I am trying to explicitly declare container tags and modules versions moving forward, there is a chance that if you try to build your own containers from the Dockerfile provided and/or install the project on a cloud instance, the output may be diverging from one setup to another. Generic commands such as `apt-get update`, `npm install` and `gem install sinatra` may lead to different versions of code and modules being pulled at build and setup times.
-- The cache instance is still named `redis-server` (this will be renamed `yelb-cache` in the future for consistency)
-- While the intent was to build an application whose layers could scale out (and scale independently) in a classic microservices scenario, very little testing has gone into scale out deployment scenarios so far. Most of the tests have been done with one (1) instance of service per layer.
+Для корректной работы приложения его БД нужно инициализировать. Инициализация выполняется отдельной job при развертывании чарта. Чтобы ее выполнить, нужно запустить пайплайн вручную с параметром `init_db` `true`
 
-_Author: https://github.com/mreferre_
+## Тестирование локально
+
+Для тестирования можно развернуть приложение локально через Docker compose. Манифест `docker-compose.yml` и файл с переменными окружения `.env` находятся в корне репозитория
+
+```bash
+docker build -t yelb-appserver:0.1.0 ./yelb-appserver
+docker build -t yelb-ui:0.1.0 ./yelb-ui
+docker compose up
+```
+
+Приложение будет доступно по адресу http://localhost/
+
+## Подготовка
+
+Для начала нужно подготовить облако и развернуть инфраструктуру с помощью пайплайна в репозитории **terraform**. В Outputs будут параметры, необходимые для инициализации переменных CI в этом репозитории.
+
+> [!TIP]
+> Прочитайте описание репозитория **terraform** перед тем как продолжить
+
+Далее нужно создать Deploy token с правами: read_repository, read_registry, write_registry
+
+## Переменные для CI
+
+Для развертывания приложения через Gitlab CI нужно инициализровать переменные
+
+> [!TIP]
+> Для корректной работы с несколькими ветками не задавайте переменным флаг `Protected`
+
+### CI_REGISTRY_USER
+
+Имя пользователя созданного Deploy token
+
+### CI_REGISTRY_TOKEN
+
+Токен созданного Deploy token
+
+Тип видимости переменной `Masked and hidden`
+
+### K8S_API_URL
+
+Адрес кластера Kubernetes. Взять из возвращаемого значения **kube_external_v4_endpoint** после применения пайплайна в репозитории **terraform**
+
+### K8S_CA_CERT
+
+Сертификат кластера Kubernetes. Взять из возвращаемого значения **kube_ca_certificate** после применения пайплайна в репозитории **terraform**
+
+### K8S_CI_TOKEN
+
+Токен сервисной УЗ в кластере Kubernetes для CI. Эту сервисную УЗ нужно создать вручную и сохранить ее токен в переменную. В репозитории **terraform** описано как это сделать
+
+Тип видимости переменной `Masked and hidden`
+
+### YELB_DB_PASSWORD
+
+Пароль пользователя в Managed Service for PostgreSQL. Указывать тот же, что и в **TF_VAR_postgres_user_pass** в репозитории **terraform**
+
+Тип видимости переменной `Masked and hidden`
+
+### YELB_DB_SERVER_ENDPOINT
+
+FQDN имя сервера БД. Взять из возвращаемого значения **postgresql_host_fqdn** после применения пайплайна в репозитории **terraform**

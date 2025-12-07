@@ -1,0 +1,63 @@
+{{- if .Values.initDatabaseJob.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "yelb-appserver.fullname" . }}-init-script
+  labels:
+    {{- include "yelb-appserver.labels" . | nindent 4 }}
+data:
+  init.sql: |
+    CREATE TABLE IF NOT EXISTS restaurants (
+      name  char(30),
+      count integer,
+      PRIMARY KEY (name)
+    );
+    INSERT INTO restaurants (name, count) VALUES ('outback', 0) ON CONFLICT DO NOTHING;
+    INSERT INTO restaurants (name, count) VALUES ('bucadibeppo', 0) ON CONFLICT DO NOTHING;
+    INSERT INTO restaurants (name, count) VALUES ('chipotle', 0) ON CONFLICT DO NOTHING;
+    INSERT INTO restaurants (name, count) VALUES ('ihop', 0) ON CONFLICT DO NOTHING;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "yelb-appserver.fullname" . }}-init-db
+  labels:
+    {{- include "yelb-appserver.labels" . | nindent 4 }}
+spec:
+  ttlSecondsAfterFinished: 600
+  activeDeadlineSeconds: 600
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: init-db
+          image: postgres:17.4
+          env:
+            - name: PGUSER
+              value: {{ .Values.configmap.YELB_DB_USER }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "yelb-appserver.fullname" . }}
+                  key: YELB_DB_PASSWORD
+            - name: PGHOST
+              value: {{ .Values.configmap.YELB_DB_SERVER_ENDPOINT }}
+            - name: PGDATABASE
+              value: {{ .Values.configmap.YELB_DB_NAME }}
+            - name: PGPORT
+              value: {{ .Values.configmap.YELB_DB_PORT | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              psql -f /script/init.sql
+          volumeMounts:
+            - name: psql-script
+              mountPath: /script
+      volumes:
+        - name: psql-script
+          configMap:
+            name: {{ include "yelb-appserver.fullname" . }}-init-script
+      restartPolicy: Never
+{{- end }}

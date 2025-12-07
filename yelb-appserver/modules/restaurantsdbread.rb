@@ -13,16 +13,16 @@ def restaurantsdbread(restaurant)
         }
         restaurantrecord = dynamodb.get_item(params)
         restaurantcount = restaurantrecord.item['restaurantcount']
-    else 
+    else
         con = PG.connect  :host => $yelbdbhost,
                         :port => $yelbdbport,
-                        :dbname => 'yelbdatabase',
-                        :user => 'postgres',
-                        :password => 'postgres_password'
+                        :dbname => $yelbdbname,
+                        :user => $yelbdbuser,
+                        :password => $yelbdbpass
         con.prepare('statement1', 'SELECT count FROM restaurants WHERE name =  $1')
         res = con.exec_prepared('statement1', [ restaurant ])
         restaurantcount = res.getvalue(0,0)
         con.close
     end
     return restaurantcount.to_s
-end 
+end

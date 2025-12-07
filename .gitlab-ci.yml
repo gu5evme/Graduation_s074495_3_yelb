@@ -1,0 +1,163 @@
+spec:
+  inputs:
+    deploy_redis:
+      description: "Deploy redis"
+      type: string
+      default: "false"
+      options:
+        - "true"
+        - "false"
+    init_db:
+      description: "Execute yelb database initialization job"
+      type: string
+      default: "false"
+      options:
+        - "true"
+        - "false"
+---
+
+stages:
+  - lint
+  - build
+  - deploy
+
+variables:
+  IMAGE_NAME: "${CI_REGISTRY_IMAGE}/${SERVICE_NAME}"
+  IMAGE_TAG: '${CI_COMMIT_SHORT_SHA}'
+  APP_NAME: "${CI_PROJECT_NAME}-${SERVICE_NAME}"
+  NAMESPACE: "yelb"
+
+.vars_frontend:
+  variables: &vars_frontend
+    SERVICE_NAME: ui
+    SRC_DIR: ./yelb-ui
+    APP_FQDN: "yelb.s074495.ru"
+    CHART_PATH: "${SRC_DIR}/.helm/yelb-ui"
+    LE_CERT_ISSUER: letsencrypt-prod
+    REPLICA_COUNT: "2"
+
+.vars_backend:
+  variables: &vars_backend
+    SERVICE_NAME: appserver
+    SRC_DIR: ./yelb-appserver
+    CHART_PATH: "${SRC_DIR}/.helm/yelb-appserver"
+    REPLICA_COUNT: "2"
+
+.lint_helm:
+  stage: lint
+  image:
+    name: alpine/helm:3.14.0
+    entrypoint: [""]
+  script:
+    - helm lint ${CHART_PATH}
+
+lint_helm_backend:
+  extends: .lint_helm
+  variables: *vars_backend
+
+lint_helm_frontend:
+  extends: .lint_helm
+  variables: *vars_frontend
+
+.build_docker_sock:
+  stage: build
+  image: docker:28.3.3
+  variables:
+    BUILD_ARGS: ""
+  before_script:
+    - docker login -u ${CI_REGISTRY_USER} -p ${CI_REGISTRY_TOKEN} ${CI_REGISTRY}
+    # - export TRIVY_VERSION=$(wget -qO - "https://api.github.com/repos/aquasecurity/trivy/releases/latest" | grep '"tag_name":' | sed -E 's/.*"v([^"]+)".*/\1/')
+    # - echo ${TRIVY_VERSION}
+    # - wget --no-verbose https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz -O - | tar -zxvf -
+  script:
+    - docker pull ${IMAGE_NAME}:latest || true
+    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 ${BUILD_ARGS} --cache-from ${IMAGE_NAME}:latest -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest ${SRC_DIR}
+    # - ./trivy image --no-progress --exit-code 0 -o gl-container-scanning-report.json ${IMAGE_NAME}:${IMAGE_TAG}
+    # - ./trivy image --no-progress --exit-code 0 --severity HIGH ${IMAGE_NAME}:${IMAGE_TAG}
+    # # in real application exit code should be 1 for severity CRITICAL to fail job
+    # - ./trivy image --no-progress --exit-code 0 --severity CRITICAL ${IMAGE_NAME}:${IMAGE_TAG}
+    - docker push ${IMAGE_NAME}:${IMAGE_TAG}
+    - docker push ${IMAGE_NAME}:latest
+  # artifacts:
+  #   reports:
+  #     container_scanning: gl-container-scanning-report.json
+
+build_backend:
+  extends: .build_docker_sock
+  variables: *vars_backend
+
+build_frontend:
+  extends: .build_docker_sock
+  variables: *vars_frontend
+
+.deploy_k8s:
+  stage: deploy
+  image:
+    name: alpine/k8s:1.30.14
+    entrypoint: [""]
+  # environment: $ENVIRONMENT
+  # resource_group: $ENVIRONMENT
+  before_script:
+    - echo "$K8S_CA_CERT" > ca.crt
+    - kubectl config set-cluster k8s --server=$K8S_API_URL --certificate-authority=ca.crt
+    - kubectl config set-credentials ci-runner --token=$K8S_CI_TOKEN
+    - kubectl config set-context ci --cluster=k8s --user=ci-runner
+    - kubectl config use-context ci
+    - helm version
+    - kubectl version
+    - kubectl get namespace | grep "${NAMESPACE}" || kubectl create namespace ${NAMESPACE}
+    - kubectl create secret docker-registry gitlab-registry-yelb --docker-server ${CI_REGISTRY}
+      --docker-email "admin@example.com" --docker-username ${CI_REGISTRY_USER} --docker-password "${CI_REGISTRY_TOKEN}"
+      --namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+deploy_redis:
+  extends: .deploy_k8s
+  script:
+    - >
+      helm upgrade --install redis --version 21.2.13 oci://registry-1.docker.io/bitnamicharts/redis
+      -f redis/values.yml
+      -n ${NAMESPACE} --create-namespace
+      --timeout 120s
+      --atomic
+  rules:
+    - if: '"$[[ inputs.deploy_redis ]]" == "true"'
+
+deploy_backend:
+  extends: .deploy_k8s
+  variables: *vars_backend
+  script:
+    - >
+      helm upgrade --install ${APP_NAME} ${CHART_PATH}
+      --set replicaCount=${REPLICA_COUNT}
+      --set image.repository=${IMAGE_NAME}
+      --set image.tag=${IMAGE_TAG}
+      --set imagePullSecrets[0].name=gitlab-registry-yelb
+      --set configmap.YELB_DB_SERVER_ENDPOINT=${YELB_DB_SERVER_ENDPOINT}
+      --set secret.YELB_DB_PASSWORD=${YELB_DB_PASSWORD}
+      --set initDatabaseJob.enabled=$[[ inputs.init_db ]]
+      -n ${NAMESPACE} --create-namespace
+      --timeout 120s
+      --wait-for-jobs
+      --atomic
+
+deploy_frontend:
+  extends: .deploy_k8s
+  variables: *vars_frontend
+  script:
+    - >
+      helm upgrade --install ${APP_NAME} ${CHART_PATH}
+      --set replicaCount=${REPLICA_COUNT}
+      --set image.repository=${IMAGE_NAME}
+      --set image.tag=${IMAGE_TAG}
+      --set imagePullSecrets[0].name=gitlab-registry-yelb
+      --set ingress.annotations."cert-manager\.io/cluster-issuer"=${LE_CERT_ISSUER}
+      --set ingress.hosts[0].host=${APP_FQDN}
+      --set ingress.hosts[0].paths[0].path="/"
+      --set ingress.hosts[0].paths[0].pathType="ImplementationSpecific"
+      --set ingress.tls[0].hosts[0]=${APP_FQDN}
+      --set ingress.tls[0].secretName="yelb-front-tls"
+      -n ${NAMESPACE} --create-namespace
+      --timeout 120s
+      --atomic

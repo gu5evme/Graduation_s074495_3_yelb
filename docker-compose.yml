@@ -1,0 +1,52 @@
+services:
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./redis/data:/data
+    networks:
+      - appnet
+
+  psql:
+    image: postgres:17.4
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./psql/data:/var/lib/postgresql/data
+      - ./psql/init-yelb-db.sh:/docker-entrypoint-initdb.d/init-user-db.sh
+    ports:
+      - 5432:5432
+    networks:
+      - appnet
+
+  yelb-appserver:
+    image: yelb-appserver:0.1.0
+    restart: unless-stopped
+    env_file:
+      - .env
+    networks:
+      - appnet
+    ports:
+      - 4567:4567
+    depends_on:
+      - psql
+      - redis
+
+  yelb-ui:
+    image: yelb-ui:0.1.0
+    restart: unless-stopped
+    env_file:
+      - .env
+    networks:
+      - appnet
+    ports:
+      - 80:80
+    depends_on:
+      - yelb-appserver
+
+networks:
+  appnet:
